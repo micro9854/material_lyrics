@@ -1,0 +1,36 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash mac/build.sh
+      - name: Check that the app starts and stays running
+        run: |
+          file "mac/build/Material Lyrics.app/Contents/MacOS/MaterialLyrics"
+          "mac/build/Material Lyrics.app/Contents/MacOS/MaterialLyrics" & pid=$!
+          sleep 8
+          kill -0 $pid
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaterialLyrics-mac
+          path: mac/build/MaterialLyrics-mac.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./windows/build.ps1
+        shell: powershell
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaterialLyrics-windows
+          path: windows/MaterialLyrics.exe
+          if-no-files-found: error
