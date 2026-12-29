@@ -147,7 +147,7 @@ final class Wall: NSObject, WKNavigationDelegate {
 }
 
 final class App: NSObject, NSApplicationDelegate {
-    private let names = ["Orbit (calm)", "Bubbles (calm)", "Bounce (medium)", "Tiles (medium)", "Banners (wild)", "Tunnel (wild)"]
+    private let names = ["Orbit (calm)", "Bubbles (calm)", "Bounce (medium)", "Tiles (medium)", "Banners (wild)", "Tunnel (wild)", "Fly-through (medium)", "Poster (wild)"]
     private let spotify = Spotify()
     private let store = UserDefaults.standard
     private var walls: [Wall] = []
@@ -159,6 +159,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     private var style: Int { get { store.object(forKey: "style") as? Int ?? -1 } set { store.set(newValue, forKey: "style") } }
     private var offset: Double { get { store.double(forKey: "offset") } set { store.set(newValue, forKey: "offset") } }
+    private var reacts: Bool { get { store.object(forKey: "reacts") as? Bool ?? true } set { store.set(newValue, forKey: "reacts") } }
     private var followSound: Bool { get { store.bool(forKey: "sound") } set { store.set(newValue, forKey: "sound") } }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -189,7 +190,7 @@ final class App: NSObject, NSApplicationDelegate {
         if !cover.isEmpty { all("LW.cover(\(quoted(cover)))") }
     }
 
-    private func sendOptions() { all("LW.options({style:\(style),offset:\(offset)})") }
+    private func sendOptions() { all("LW.options({style:\(style),offset:\(offset),reacts:\(reacts)})") }
     private func sendSong() {
         guard let t = track else { return }
         all("LW.song(\(quoted(t.title)),\(quoted(t.artist)),\(t.duration),\(quoted(lyrics)))")
@@ -242,6 +243,8 @@ final class App: NSObject, NSApplicationDelegate {
         add("Auto (follows the song)", #selector(pickStyle), tag: -1, on: style == -1)
         for (i, n) in names.enumerated() { add(n, #selector(pickStyle), tag: i, on: style == i) }
         m.addItem(.separator())
+        add("React to the words (includes flashes)", #selector(toggleReacts), on: reacts)
+        m.addItem(.separator())
         add(String(format: "Lyric timing: %+.2f s", offset), nil)
         add("Lyrics earlier", #selector(shift), tag: 1)
         add("Lyrics later", #selector(shift), tag: -1)
@@ -252,6 +255,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
     @objc private func pickStyle(_ i: NSMenuItem) { style = i.tag; sendOptions(); buildMenu() }
     @objc private func shift(_ i: NSMenuItem) { offset += 0.25 * Double(i.tag); sendOptions(); buildMenu() }
+    @objc private func toggleReacts() { reacts.toggle(); sendOptions(); buildMenu() }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func toggleSound() {
         followSound.toggle()
@@ -264,6 +268,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard #available(macOS 13.0, *) else { return }
         let b = BeatListener()
         b.onBeat = { [weak self] in self?.all("LW.beat()") }
+        b.onHeld = { [weak self] seconds in self?.all("LW.held(\(seconds))") }
         b.onLevel = { [weak self] level, hearing in self?.all("LW.level(\(level),\(hearing))") }
         b.onFail = { [weak self] message in
             guard let self = self else { return }
@@ -281,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate {
     private func stopSound() {
         if #available(macOS 13.0, *) { (beat as? BeatListener)?.stop() }
         beat = nil
-        all("LW.level(0.5,false)")
+        all("LW.level(0.5,false);LW.held(0)")
     }
 }
 

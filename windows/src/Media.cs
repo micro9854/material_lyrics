@@ -17,13 +17,77 @@ using Windows.Storage.Streams;
 
 namespace LyricWallpaper
 {
-    public class Word { public string Text; public double Start, End; }
+    public class Word
+    {
+        public string Base;                  // as written
+        public double Start, End;            // may move while the singer holds a note
+        public double DueStart, DueEnd;      // as planned
+        public double Stretch;               // seconds this word has been held
+        public bool Waited;
+        string shown;
+        int extra;
+
+        // The word as drawn: letters are added the longer it is held.
+        public string Text
+        {
+            get
+            {
+                double usual = Math.Max(0.5, 1.3 * (DueEnd - DueStart)); // only when it is longer than expected
+                int n = Stretch < usual ? 0 : Math.Min(9, 1 + (int)((Stretch - usual) / 0.15));
+                if (shown == null || n != extra) { shown = Longer(Base, n); extra = n; }
+                return shown;
+            }
+        }
+
+        public static string Longer(string s, int n)
+        {
+            if (n <= 0) return s;
+            string low = s.ToLowerInvariant();
+            int end = s.Length;
+            while (end > 0 && !char.IsLetter(s[end - 1])) end--;
+            if (end == 0) return s;
+            if (low[end - 1] >= 0x0600 && low[end - 1] <= 0x06FF)
+            {
+                int a = s.LastIndexOfAny(new[] { 'ا', 'و', 'ي', 'ى', 'آ' }, end - 1);
+                if (a > 0) return s.Insert(a, new string(s[a] == 'آ' || s[a] == 'ى' ? 'ا' : s[a], n));
+                for (int i = end - 2; i >= 0; i--) if (char.IsLetter(s[i]) && "ادذرزوأإآةى".IndexOf(s[i]) < 0) return s.Insert(i + 1, new string('ـ', n)); // joins the letters with a longer line
+                return s;
+            }
+            Func<int, bool> vowel = i => "aeiouàâäáéèêëíîïóôöúùûüœ".IndexOf(low[i]) >= 0 || low[i] == 'y' && i > 0;
+            int from = end - 1;
+            // A silent e: "time" becomes "tiiime", not "timeee".
+            if (low[from] == 'e' && from > 1 && !vowel(from - 1) && Enumerable.Range(0, from - 1).Any(vowel)) from--;
+            while (from >= 0 && !vowel(from)) from--;
+            if (from < 0) from = end - 1;
+            return s.Insert(from + 1, new string(low[from], n));
+        }
+    }
 
     public class Line
     {
         public string Text;
         public double Start, End, Next; // End = singing finished, Next = following line starts
+        public double Stamp;           // when the lyrics say it starts
         public Word[] Words;
+
+        public void Reset()
+        {
+            foreach (var w in Words) { w.Start = w.DueStart; w.End = w.DueEnd; w.Stretch = 0; w.Waited = false; }
+            Start = Words[0].DueStart; End = Words[Words.Length - 1].DueEnd; Next = DueNext;
+        }
+        public double DueNext;
+
+        // Moves word i to a later time and fits the rest in behind it. False when there is no room left to wait.
+        public bool Push(int i, double t, double squeeze)
+        {
+            double need = Words[Words.Length - 1].DueEnd - Words[i].DueStart, room = Next - 0.08 - t;
+            if (room < need * squeeze) return false;
+            double k = Math.Min(1, room / need), from = Words[i].DueStart;
+            for (int j = i; j < Words.Length; j++) { Words[j].Start = t + (Words[j].DueStart - from) * k; Words[j].End = t + (Words[j].DueEnd - from) * k; }
+            if (i == 0) Start = t;
+            End = Words[Words.Length - 1].End;
+            return true;
+        }
     }
 
     public class Art { public Theme Theme; }
@@ -225,12 +289,12 @@ namespace LyricWallpaper
             if (words.Length == 0 || !words.Any(w => w.Any(char.IsLetterOrDigit))) return null;
             // Only lines are timed, so words are spread across the line by syllables.
             double[] weight = words.Select(w => 0.10 + 0.21 * Syllables(w)).ToArray();
-            double total = weight.Sum(), sing = Math.Max(0.2, Math.Min((next - start) * 0.88, total * 1.15)), t = start;
-            var ln = new Line { Text = string.Join(" ", words), Start = start, End = start + sing, Next = next, Words = new Word[words.Length] };
+            double total = weight.Sum(), sing = Math.Max(0.2, Math.Min((next - start) * 0.80, total * 1.10)), t = start;
+            var ln = new Line { Text = string.Join(" ", words), Start = start, Stamp = start, End = start + sing, Next = next, DueNext = next, Words = new Word[words.Length] };
             for (int k = 0; k < words.Length; k++)
             {
                 double d = sing * weight[k] / total;
-                ln.Words[k] = new Word { Text = words[k], Start = t, End = t + d };
+                ln.Words[k] = new Word { Base = words[k], Start = t, End = t + d, DueStart = t, DueEnd = t + d };
                 t += d;
             }
             return ln;
@@ -323,12 +387,18 @@ namespace LyricWallpaper
                         + double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), text));
             }
             raw = raw.OrderBy(x => x.Key).ToList();
+            // The slower the song, the more a late word shows, so slow songs get a head start (up to 0.28 s).
+            var pace = Enumerable.Range(0, Math.Max(0, raw.Count - 1)).Where(i => raw[i].Value != "")
+                .Select(i => (raw[i + 1].Key - raw[i].Key) / raw[i].Value.Split(' ').Length).OrderBy(x => x).ToList();
+            double early = pace.Count == 0 ? 0 : Math.Max(0, Math.Min(0.28, (pace[pace.Count / 2] - 0.30) * 0.6));
+            raw = raw.Select(x => new KeyValuePair<double, string>(Math.Max(0, x.Key - early), x.Value)).ToList();
             var res = new List<Line>();
             for (int i = 0; i < raw.Count; i++)
             {
                 double next = i + 1 < raw.Count ? raw[i + 1].Key : (duration > raw[i].Key ? duration : raw[i].Key + 6);
                 var ln = MakeLine(raw[i].Value, raw[i].Key, next);
                 if (ln == null) continue;
+                ln.Stamp += early;
                 res.Add(ln);
             }
             return res.ToArray();

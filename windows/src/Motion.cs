@@ -6,11 +6,11 @@ using System.Windows.Media;
 
 namespace LyricWallpaper
 {
-    // The six animated styles, plus the logic that picks one for every line.
+    // The first six animated styles, plus the logic that picks one for every line.
     public partial class Scenes
     {
-        // Calm, medium and wild pairs, in this order.
-        public static readonly string[] Names = { "Orbit (calm)", "Bubbles (calm)", "Bounce (medium)", "Tiles (medium)", "Banners (wild)", "Tunnel (wild)" };
+        public static readonly string[] Names = { "Orbit (calm)", "Bubbles (calm)", "Bounce (medium)", "Tiles (medium)", "Banners (wild)", "Tunnel (wild)", "Fly-through (medium)", "Poster (wild)" };
+        static readonly int[][] Tiers = { new[] { 0, 1 }, new[] { 2, 3, 6 }, new[] { 4, 5, 7 } }; // calm, medium, wild
 
         // ---------- choosing a style ----------
         readonly Dictionary<int, int> chosen = new Dictionary<int, int>();
@@ -31,9 +31,10 @@ namespace LyricWallpaper
                 x = Clamp(ln.Words.Length / Math.Max(0.5, ln.Next - ln.Start) / 4.5);
             }
             int tier = x < 0.42 ? 0 : x < 0.60 ? 1 : 2, before;
-            st = tier * 2 + (li + screen & 1);
+            var pick = Tiers[tier];
+            st = pick[(li + screen) % pick.Length];
             // Always a different scene from the line before.
-            if (chosen.TryGetValue(li - 1, out before) && before == st) st ^= 1;
+            if (chosen.TryGetValue(li - 1, out before) && before == st) st = pick[(li + screen + 1) % pick.Length];
             Log.Write("line " + li + " energy " + x.ToString("0.00") + " -> " + Names[st]);
             return chosen[li] = st;
         }
@@ -138,7 +139,7 @@ namespace LyricWallpaper
         {
             var ln = song.Lines[li];
             int st = StyleFor(li, fixedStyle, screen);
-            double a = (T - ln.Start) / Math.Min(0.42, (ln.Next - ln.Start) * 0.4);
+            double a = (T - ln.Start) / Math.Min(0.30, (ln.Next - ln.Start) * 0.35);
             if (a >= 1) { Scene(ln, li, st); return; }
             // The new scene grows out of a shape, with a coloured ring running ahead of it.
             if (li > 0) Scene(song.Lines[li - 1], li - 1, StyleFor(li - 1, fixedStyle, screen)); else dc.DrawRectangle(B(Colours(-1).Bg), null, new Rect(0, 0, W, H));
@@ -163,7 +164,9 @@ namespace LyricWallpaper
                 case 2: Bounce(ln, li, s); break;
                 case 3: Tiles(ln, li, s); break;
                 case 4: Banners(ln, li, s); break;
-                default: Tunnel(ln, li, s); break;
+                case 5: Tunnel(ln, li, s); break;
+                case 6: Flythrough(ln, li, s); break;
+                default: Poster(ln, li, s); break;
             }
         }
 

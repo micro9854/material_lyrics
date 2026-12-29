@@ -1,0 +1,70 @@
+# Which words trigger which reaction. Edit this and rebuild.
+# A * at the end matches any ending. Exact words win over * words. Arabic is matched without vowel marks and prefixes.
+
+# --- effects that take over the scene ---
+colour: colour* color* rainbow* paint* الوان لون
+dark: dark* shadow* blind* blackout ظلام ظلمه ضلمه noir
+flash: flash* light lights lightning lightnin strobe* blink* camera* paparazzi neon shine shines shining shinin bright* spotlight* glow* thunder* electric* نور ضوء ضو اضواء برق لمع
+fire: fire* burn* flame* flaming hot hotter heat* blaze* blazing hell نار حريق حرق لهب feu
+rain: rain* storm* tear tears cry cries cried crying cryin pour* مطر دموع دمع دمعه بكي ابكي تبكي pluie
+water: water* ocean* sea seas wave waves river* swim* drown* flood* beach* boat* ship ships بحر موج امواج نهر غرق غرقان ميه mer
+snow: snow* cold* ice icy freez* frozen winter* ثلج برد شتا شتاء
+heart: heart hearts love loves loved lover lovers lovin* loving kiss* قلب حب حبيب حبيبي احبك بحبك عشق بوسه هوي coeur amour aime
+stars: star stars starlight starry moon* night nights midnight sky skies heaven* galax* universe space نجوم نجمه نجم ليل ليله قمر سما سماء nuit
+money: money cash dollar* gold* diamond* rich* coin* bucks pay* paid price* فلوس ذهب argent
+fly: fly* flew wing wings high higher bird birds angel* float* air طير اطير طاير جناح
+fall: fall* fell drop* slip* slide*
+shake: shak* shook boom* bang* crash* break breaks breaking breakin broke bass jump* bounc* explo* earthquake hit hits knock* bullet* gun guns bomb*
+dance: danc* party* parties disco celebrat* club clubs رقص ارقص نرقص حفله
+spin: spin* spun around round turn* dizzy twist* twirl* circle*
+sun: sun sunny sunshine sunrise sunset sunlight summer* morning* شمس صيف soleil
+time: time til long longer times clock* hour hours minute* second seconds late later now never nevermore forever ever always today tomorrow yesterday tonight soon moment* before after until til till year* day days week* old older tick* already last وقت زمان ساعه دقيقه يوم بكره عمر سنين temps heure jour toujours jamais
+up: up rise* rising rose above over top climb* lift* raise* stand* stood grow* فوق haut
+down: down below under underneath low lower sink* deep deeper floor ground bottom lay laying تحت bas
+left: left شمال gauche
+right: right يمين droite
+go: go out goes going gone run* ran fast faster fastest speed* race racing rush* drive* driving drove ride* riding chase* hurry quick* move moves moved moving walk* come comes coming came leave leaves leaving away follow* road roads way ways outrun straight ahead through allez va vas viens يلا رايح جري
+stop: stop* wait* stay* hold holds holding still pause* enough* quiet* silence silent keep keeps خلاص سكت استني وقف
+big: big all every bigger biggest huge everything everybody everyone whole giant* loud* more most much كبير كتير اكثر اقوي plus grand
+small: small* little lil tiny* alone nobody nothing empty* less صغير وحدي seul
+sad: sad* lonel* pain* hurt* miss missed missing misses lose* losing lost sorry sorrow* goodbye bye die* dying dead death fade* اموت حزن وجع زعل triste
+angry: fuck* hate* mad angry anger rage* kill* fight* fought war wars evil devil* enem* damn* shit crazy bad badder عدا
+eyes: see sees seein seeing seen saw look* watch* eye eyes stare* staring view* find* found show* عين عيون شوف yeux regarde
+
+# --- little stickers that pop up ---
+icon 🎵: sing sings singing sang song songs music* melod* radio* sound* hear hears hearing heard listen* play* dj beat beats lala nana صوت اغنيه musique
+icon 💬: say says said saying tell* told talk* speak* spoke word words ask* answer* lie lies liar lying whisper* name names قول قالت dis dit
+icon 📞: phone* telephone* operator hello allo allô call calls called calling كلم الو
+icon 😍: baby babe babes honey darling shawty cutie pretty beautiful gorgeous sexy احلي جمال belle
+icon 😊: happy happi* smile* smiling laugh* joy* fun funny glad good better best alright fine nice خير حلو bien bonne
+icon 💭: know* knew think* thought* mind* dream* remember* forget* forgot* believ* guess* idea* wonder* imagin* وعد حلم pense sais
+icon 🙏: pray* god gods lord* faith* bless* please jesus soul* hope* trust* swear الله روح dieu
+icon 👋: hand hands touch* feel feels feeling feelings felt finger* wave hold ايد يد main
+icon 🎁: got give gives gave giving gift* share* take takes taking took get gets getting gettin من
+icon 👑: king* queen* crown* boss* popular famous prince* champion* jagaban roi reine
+icon 🏠: home* house* room rooms door* window* inside wall walls بيت maison
+icon 🍷: drink* drunk drank wine* cup cups bottle* hennessy henny champagne whiskey* liquor pop
+icon 🍔: food eat* ate hungry taste* chicken sugar candy sweet sweet* cook* cake*
+icon 🚗: car cars wheel* whip highway* valet benz bentley ferrari lambo voiture
+icon 👟: foot feet kicks shoe* sneaker* step steps stepped boot boots pumped cross
+icon 📷: picture* photo* movie* film* face faces
+icon 🔑: key keys lock* secret* open* مفتاح
+icon 🌹: flower* roses garden* tree trees grass ورد
+icon 🐶: dog dogs dawg* puppy
+icon 🐍: snake* fake*
+icon 🎲: game* bet bets luck* lucky dice chance* win wins winning won win*
+icon 💪: strong* power* work* hard harder try tries tryna trying tried body bodies active force fort
+icon 👥: friend* together people crew gang squad brother* sister* bro kids family اخو عيال شباب قوم رجال copines ensemble
+icon 😎: man men boy boys guy guys dude* cool smooth swag* son
+icon 💃: girl girls woman women lady ladies mama mami chick* fille
+icon 📍: place* where here there city cities town* street* spot side مصر nadi نادي
+icon 💯: real true truth* only one sure yes yeah right* first oui ouais
+icon ❌: no nah nope wrong without off non لا مش
+icon 🔁: back again repeat* return* رجع encore
+icon 💤: sleep* tired wake woke bed beds نوم
+icon 🌍: world* earth life live lives living alive حياه حياتي دنيا vie monde
+icon 💔: broken heartbreak*
+icon 🚬: smoke* smoking cigar* weed
+icon 📖: story stories book* read reading write* writing wrote page* letter* paper* بتكتب
+icon ✨: wanna gonna gon want* need* care* wish* magic* make makes making made new something veux
+icon ❓: why how who whose which what whats question* huh ليه ايه

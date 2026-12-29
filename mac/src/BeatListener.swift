@@ -7,6 +7,7 @@ import ScreenCaptureKit
 final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
     var onBeat: () -> Void = {}
     var onLevel: (Double, Bool) -> Void = { _, _ in }
+    var onHeld: (Double) -> Void = { _ in }
     var onFail: (String) -> Void = { _ in }
 
     private var stream: SCStream?
@@ -22,7 +23,7 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
                 let c = SCStreamConfiguration()
                 c.capturesAudio = true
                 c.sampleRate = Int(rate)
-                c.channelCount = 1
+                c.channelCount = 2
                 c.width = 2 // the API insists on a picture, so ask for the smallest and ignore it
                 c.height = 2
                 c.minimumFrameInterval = CMTime(value: 1, timescale: 1)
@@ -50,7 +51,14 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
         guard type == .audio else { return }
         try? buffer.withAudioBufferList { list, _ in
             guard let b = list.first, let p = b.mData?.assumingMemoryBound(to: Float.self) else { return }
-            for i in 0..<Int(b.mDataByteSize) / MemoryLayout<Float>.size { feed(Double(p[i])) }
+            let step = max(1, Int(b.mNumberChannels)), count = Int(b.mDataByteSize) / MemoryLayout<Float>.size / step
+            // Left and right come either in two buffers or taking turns in one.
+            let other = list.count > 1 ? list[1].mData?.assumingMemoryBound(to: Float.self) : step > 1 ? p + 1 : nil
+            for i in 0..<count {
+                let l = Double(p[i * step]), r = other.map { Double($0[i * step]) } ?? l
+                if voice.feed(l, r) { tellHeld() }
+                feed((l + r) * 0.5)
+            }
         }
     }
 
@@ -58,6 +66,8 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
     private var l1 = 0.0, l2 = 0.0, eb = 0.0, ea = 0.0, n = 0, hops = 0
     private var meanB = 0.0, varB = 0.0, prevB = 0.0, loud = 0.0, usual = 0.0, rateB = 1.8
     private var intensity = 0.55, normal = 0.62, spread = 0.006, lastBeat = -9.0, quiet = 0
+    private lazy var voice = Voice(rate: rate)
+    private var told = 0.0, looks = 0
     private lazy var k = 1 - exp(-2 * Double.pi * 140 / rate)
 
     private func feed(_ s: Double) {
@@ -101,6 +111,14 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
         normal += (intensity - normal) * 0.0005
         spread += ((intensity - normal) * (intensity - normal) - spread) * 0.0005
         if hops % 20 == 0 { report(true) }
+    }
+
+    private func tellHeld() {
+        looks += 1
+        let h = voice.held > 0.25 ? voice.held : 0
+        guard h == 0 ? told != 0 : looks % 3 == 0 else { return }
+        told = h
+        DispatchQueue.main.async { if !self.stopped { self.onHeld(h) } }
     }
 
     private func report(_ hearing: Bool) {

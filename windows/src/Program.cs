@@ -220,6 +220,7 @@ namespace LyricWallpaper
                     last = now;
                     double goal = wanted() ? 1 : 0;
                     if (alpha != goal) Fade(alpha + (goal > alpha ? 1 : -1) * Math.Min(dt, 0.05) / 0.7);
+                    Follow.Step(media.Current, media.Position + offset + Lead, offset + Lead, Beat.Hearing ? Voice.Ear.Held : 0);
                     foreach (var h in hosts) if (!h.Covered) h.Stage.InvalidateVisual();
                 };
                 var check = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
@@ -323,6 +324,10 @@ namespace LyricWallpaper
                 menu.Items.Add(it);
             }
             menu.Items.Add(new WF.ToolStripSeparator());
+            var react = new WF.ToolStripMenuItem("React to the words (includes flashes)") { Checked = Scenes.Reacts, CheckOnClick = true };
+            react.Click += (s, e) => { Scenes.Reacts = react.Checked; Save(); };
+            menu.Items.Add(react);
+            menu.Items.Add(new WF.ToolStripSeparator());
             var label = new WF.ToolStripMenuItem { Enabled = false };
             Action show = () => label.Text = "Lyric timing: " + offset.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " s";
             show();
@@ -341,12 +346,13 @@ namespace LyricWallpaper
                 var p = File.ReadAllText(Path.Combine(Dir, "look.txt")).Split(' ');
                 style = Math.Max(-1, Math.Min(Scenes.Names.Length - 1, int.Parse(p[0])));
                 offset = double.Parse(p[1], CultureInfo.InvariantCulture);
+                Scenes.Reacts = p.Length < 3 || p[2] != "0";
             }
             catch { }
         }
         static void Save()
         {
-            try { File.WriteAllText(Path.Combine(Dir, "look.txt"), style + " " + offset.ToString(CultureInfo.InvariantCulture)); } catch { }
+            try { File.WriteAllText(Path.Combine(Dir, "look.txt"), style + " " + offset.ToString(CultureInfo.InvariantCulture) + (Scenes.Reacts ? " 1" : " 0")); } catch { }
         }
 
         // ---------- checks ----------
@@ -419,7 +425,7 @@ namespace LyricWallpaper
                     cb.Render(cv);
                     cb.Freeze();
                     song.Art = ArtMaker.FromBitmap(cb);
-                    for (int st = 0; st < 6; st++)
+                    for (int st = 0; st < Scenes.Names.Length; st++)
                     {
                         c.PushTransform(new MatrixTransform(1 / 6.0, 0, 0, 1 / 6.0, st * 325, k * 185));
                         sc.Draw(c, 1920, 1080, song, 6.6, 6.6, st, 0);
@@ -428,7 +434,7 @@ namespace LyricWallpaper
                 }
             var intro = new Song { Title = "Sample Song", Artist = "Nobody", Duration = 60 };
             intro.Lines = LyricsClient.WithTitle(intro, new Line[0]);
-            Png(themes, 1945, 735, Path.Combine(dir, "themes.png"));
+            Png(themes, 2600, 735, Path.Combine(dir, "themes.png"));
             var idle = new DrawingVisual();
             using (var c = idle.RenderOpen())
                 for (int i = 0; i < 2; i++)
@@ -438,6 +444,22 @@ namespace LyricWallpaper
                     c.Pop();
                 }
             Png(idle, 1290, 360, Path.Combine(dir, "idle.png"));
+            // One word per reaction, half a second and a second and a half after it is sung.
+            var words = "painting darkness flashing fire raining ocean snow love stars money flying falling shaking dancing spinning sunshine والقمر حبيبي time up down left right run stop big little sad crazy eyes music baby king phone world kitten lights out".Split(' ').ToList();
+            words[words.Count - 2] += " out";
+            words.RemoveAt(words.Count - 1);
+            song.Lines = LyricsClient.Parse(string.Join("\n", words.Select((w, i) => "[" + i / 6 + ":" + (i % 6 * 10).ToString("00") + ".00]We feel the " + w)), words.Count * 10);
+            var react = new DrawingVisual();
+            using (var c = react.RenderOpen())
+                for (int i = 0; i < words.Count; i++)
+                    for (int j = 0; j < 2; j++)
+                    {
+                        double t = song.Lines[i].Words[3].Start + (j == 0 ? 0.55 : 1.5);
+                        c.PushTransform(new MatrixTransform(1 / 5.0, 0, 0, 1 / 5.0, (i % 3 * 2 + j) * 388, i / 3 * 220));
+                        sc.Draw(c, 1920, 1080, song, t, t, new[] { 0, 1, 3, 6, 7 }[i % 5], 0);
+                        c.Pop();
+                    }
+            Png(react, 2328, (words.Count + 2) / 3 * 220, Path.Combine(dir, "react.png"));
         }
 
         static void Png(Visual v, int w, int h, string file)

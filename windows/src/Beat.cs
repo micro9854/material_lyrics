@@ -75,6 +75,7 @@ namespace LyricWallpaper
             Check(client.GetService(ref iid, out o));
             var cap = (IAudioCaptureClient)o;
             Check(client.Start());
+            Voice.Ear.Reset(rate);
             Log.Write("listening to the beat, " + rate + " Hz");
             try
             {
@@ -113,6 +114,7 @@ namespace LyricWallpaper
                     for (int i = 0; i < len; i += ch)
                     {
                         double s = ch > 1 ? (buf[i] + buf[i + 1]) * 0.5 : buf[i];
+                        Voice.Ear.Feed(buf[i], ch > 1 ? buf[i + 1] : buf[i]);
                         l1 += k * (s - l1);
                         l2 += k * (l1 - l2);
                         eb += l2 * l2;

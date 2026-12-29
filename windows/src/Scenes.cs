@@ -7,7 +7,7 @@ using System.Windows.Media;
 
 namespace LyricWallpaper
 {
-    // Drawing helpers and the entry point. The styles are in Motion.cs.
+    // Drawing helpers and the entry point. The styles are in Motion.cs and Motion2.cs, reactions to the words in React.cs.
     public partial class Scenes
     {
         DrawingContext dc;
@@ -117,7 +117,17 @@ namespace LyricWallpaper
             dc = ctx; W = w; H = h; song = s; th = s != null && s.Art != null ? s.Art.Theme : Theme.Default; T = t; Wall = wall;
             dc.PushClip(new RectangleGeometry(new Rect(0, 0, W, H)));
             // The last line stays up through instrumental parts, still moving to the beat.
-            if (s != null && s.Lines != null && s.Lines.Length > 0) { Motion(Math.Max(0, s.LineAt(t)), style, screen); Pill(); }
+            if (s != null && s.Lines != null && s.Lines.Length > 0) 
+            {
+                int li = Math.Max(0, s.LineAt(t));
+                if (Reacts) Listen(); else { hits.Clear(); hitsFor = null; }
+                Hold();
+                bool moved = PushMove(li);
+                Motion(li, style, screen);
+                if (moved) { dc.Pop(); dc.Pop(); }
+                Overlay(li);
+                Pill();
+            }
             else dc.DrawRectangle(B(Colours(0).Bg), null, new Rect(0, 0, W, H));
             dc.Pop();
         }

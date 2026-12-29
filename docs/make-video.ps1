@@ -10,7 +10,7 @@ $refs = $facades + @("$fw\System.Runtime.WindowsRuntime.dll", "$wm\Windows.Media
     "$fw\WPF\PresentationCore.dll", "$fw\WPF\PresentationFramework.dll", "$fw\WPF\WindowsBase.dll", "$fw\System.Xaml.dll",
     "$fw\System.Web.Extensions.dll", "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll") | ForEach-Object { "/r:$_" }
 $exe = "$here\make-video.exe"
-& "$fw\csc.exe" /nologo /codepage:65001 /optimize+ /target:exe /platform:x64 /main:LyricWallpaper.MakeVideo "/out:$exe" $refs (Get-ChildItem "$src\*.cs").FullName "$here\MakeVideo.cs"
+& "$fw\csc.exe" /nologo /codepage:65001 /optimize+ /target:exe /platform:x64 /main:LyricWallpaper.MakeVideo "/resource:$(Split-Path $here)\words.txt,words.txt" "/out:$exe" $refs (Get-ChildItem "$src\*.cs").FullName "$here\MakeVideo.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 & $exe $here
 $code = $LASTEXITCODE

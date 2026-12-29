@@ -1,0 +1,101 @@
+import Foundation
+
+/// Hears when the singer is holding a note, the same way as windows/src/Voice.cs:
+/// follows the strongest harmonics in the middle of the stereo mix for as long as they stay put.
+final class Voice {
+    private(set) var held = 0.0 // seconds the current note has lasted, 0 while it is changing
+
+    private let n = 2048, hop = 512, rate: Double, lo: Int, hi: Int
+    private var mid: [Double], side: [Double], re: [Double], im: [Double], win: [Double], co: [Double], si: [Double]
+    private var v: [Double], peak: [Double], model: [Double]
+    private var at = 0, fresh = 0, miss = 0, usual = 0.0
+
+    init(rate: Double) {
+        self.rate = rate
+        lo = Int(170 * 2048 / rate)
+        hi = Int(3400 * 2048 / rate)
+        let zero = [Double](repeating: 0, count: 2048)
+        mid = zero; side = zero; re = zero; im = zero
+        win = (0..<2048).map { 0.5 - 0.5 * cos(2 * Double.pi * Double($0) / 2048) }
+        co = (0..<1024).map { cos(2 * Double.pi * Double($0) / 2048) }
+        si = (0..<1024).map { -sin(2 * Double.pi * Double($0) / 2048) }
+        let some = [Double](repeating: 0, count: hi + 12)
+        v = some; peak = some; model = some
+    }
+
+    /// Returns true when `held` has been worked out again (about 94 times a second).
+    func feed(_ l: Double, _ r: Double) -> Bool {
+        mid[at] = (l + r) * 0.5
+        side[at] = (l - r) * 0.5
+        at = (at + 1) & (n - 1)
+        fresh += 1
+        if fresh < hop { return false }
+        fresh = 0
+        look()
+        return true
+    }
+
+    private func look() {
+        for i in 0..<n { let j = (at + i) & (n - 1); re[i] = mid[j] * win[i]; im[i] = side[j] * win[i] }
+        fft()
+        var sum = 0.0, tone = 0.0, power = 0.0
+        for k in (lo - 4)..<(hi + 8) {
+            // Two real signals in one transform: middle in the real part, sides in the imaginary part.
+            let ar = re[k], ai = im[k], br = re[n - k], bi = -im[n - k]
+            let m = sqrt((ar + br) * (ar + br) + (ai + bi) * (ai + bi)) / 2
+            let s = sqrt((ar - br) * (ar - br) + (ai - bi) * (ai - bi)) / 2
+            v[k] = max(0, m - 1.2 * s)
+            power += v[k] * v[k]
+        }
+        for k in lo..<hi {
+            var near = 0.0
+            for j in -4...4 { near += v[k + j] }
+            peak[k] = v[k] >= v[k - 1] && v[k] > v[k + 1] && v[k] > near / 9 * 1.7 ? v[k] : 0
+            sum += v[k]
+            tone += peak[k]
+        }
+        var kept = 0.0, all = 1e-12
+        for k in lo..<hi {
+            if model[k] > 0 {
+                var best = 0.0
+                for j in 0...(1 + k / 45) { best = max(best, v[max(1, k - j)], v[min(k + j, hi)]) } // room for vibrato
+                all += model[k]
+                kept += min(model[k], best)
+            }
+            model[k] = model[k] * 0.80 + peak[k] * 0.20
+            if model[k] < 1e-9 { model[k] = 0 }
+        }
+        let level = sqrt(power)
+        usual = usual == 0 ? level : usual + (level - usual) * (level > usual ? 0.02 : 0.003)
+        if kept / all > 0.66 && tone / (sum + 1e-12) > 0.20 && level / (usual + 1e-12) > 0.28 {
+            miss = 0
+            held += Double(hop) / rate
+        } else {
+            miss += 1
+            if miss >= 3 { held = 0 }
+        }
+    }
+
+    private func fft() {
+        var j = 0
+        for i in 1..<n {
+            var bit = n >> 1
+            while j & bit != 0 { j ^= bit; bit >>= 1 }
+            j ^= bit
+            if i < j { re.swapAt(i, j); im.swapAt(i, j) }
+        }
+        var len = 2
+        while len <= n {
+            let half = len / 2, step = n / len
+            for i in stride(from: 0, to: n, by: len) {
+                for k in 0..<half {
+                    let a = i + k, b = a + half, c = co[k * step], s = si[k * step]
+                    let x = re[b] * c - im[b] * s, y = re[b] * s + im[b] * c
+                    re[b] = re[a] - x; im[b] = im[a] - y
+                    re[a] += x; im[a] += y
+                }
+            }
+            len <<= 1
+        }
+    }
+}
