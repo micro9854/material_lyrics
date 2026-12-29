@@ -7,7 +7,7 @@ import ScreenCaptureKit
 final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
     var onBeat: () -> Void = {}
     var onLevel: (Double, Bool) -> Void = { _, _ in }
-    var onHeld: (Double) -> Void = { _ in }
+    var onVoice: (Double, Double, Int, Bool) -> Void = { _, _, _, _ in }
     var onFail: (String) -> Void = { _ in }
 
     private var stream: SCStream?
@@ -56,7 +56,7 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
             let other = list.count > 1 ? list[1].mData?.assumingMemoryBound(to: Float.self) : step > 1 ? p + 1 : nil
             for i in 0..<count {
                 let l = Double(p[i * step]), r = other.map { Double($0[i * step]) } ?? l
-                if voice.feed(l, r) { tellHeld() }
+                if voice.feed(l, r) { tellVoice() }
                 feed((l + r) * 0.5)
             }
         }
@@ -67,7 +67,7 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
     private var meanB = 0.0, varB = 0.0, prevB = 0.0, loud = 0.0, usual = 0.0, rateB = 1.8
     private var intensity = 0.55, normal = 0.62, spread = 0.006, lastBeat = -9.0, quiet = 0
     private lazy var voice = Voice(rate: rate)
-    private var told = 0.0, looks = 0
+    private var looks = 0
     private lazy var k = 1 - exp(-2 * Double.pi * 140 / rate)
 
     private func feed(_ s: Double) {
@@ -113,12 +113,11 @@ final class BeatListener: NSObject, SCStreamOutput, SCStreamDelegate {
         if hops % 20 == 0 { report(true) }
     }
 
-    private func tellHeld() {
+    private func tellVoice() {
         looks += 1
-        let h = voice.held > 0.25 ? voice.held : 0
-        guard h == 0 ? told != 0 : looks % 3 == 0 else { return }
-        told = h
-        DispatchQueue.main.async { if !self.stopped { self.onHeld(h) } }
+        guard looks % 3 == 0, quiet < 100 else { return } // about 30 times a second
+        let v = (voice.held, voice.sung, voice.onsets, voice.singing)
+        DispatchQueue.main.async { if !self.stopped { self.onVoice(v.0, v.1, v.2, v.3) } }
     }
 
     private func report(_ hearing: Bool) {

@@ -27,7 +27,7 @@
   const now = () => performance.now() / 1000;
   const position = () => clock.playing ? clock.pos + now() - clock.at : clock.pos;
   const beat = { count: 0, last: -9, level: 0.5, hearing: false };
-  let held = 0, heldAt = 0;
+  let held = 0, heldAt = -9, sung = 0, onsets = 0, singing = false;
   let pulse = 0, phase = 0, wordKey = '';
 
   // ---------- colours ----------
@@ -131,23 +131,42 @@
     return true;
   }
   // Keeps the words with the singer: while a note is held, its word stays and stretches, and the rest wait.
-  let followed = null, before = 0;
-  function follow(t, ahead, held) {
+  let followed = null, before = 0, on = null, sungAt = 0, freeAt = -1, onsetsAt = 0, newAt = 0, heardAt = -1;
+  const last = a => a[a.length - 1], wordsTake = ln => last(ln.words).dueEnd - ln.words[0].dueStart;
+  const slow = ln => ln.dueNext - ln.sung > 1.35 * wordsTake(ln) + 0.4; // much more time than the words need
+  function follow(t, ahead, held, sung, onsets, singing, hearing) {
     const L = song && song.lines;
     if (!L || !L.length) return;
-    if (L !== followed || t < before - 0.5 || t > before + 1.5) { L.forEach(resetLine); followed = L; before = t; return; } // new song or a jump
+    if (L !== followed || t < before - 0.5 || t > before + 1.5) { L.forEach(resetLine); followed = L; before = t; on = null; return; } // new song or a jump
     const soon = t + max(0, t - before) + 0.04;
     before = t;
-    if (t < L[0].start) return;
+    if (t < L[0].start || !hearing) return;
     const li = lineAt(t), ln = L[li];
     let c = 0;
     ln.words.forEach((w, i) => { if (t >= w.start) c = i; });
-    const w = ln.words[c], on = t - w.start, nx = L[li + 1];
+    const w = ln.words[c], age = t - w.start, nx = L[li + 1], plan = w.dueEnd - w.dueStart, more = c + 1 < ln.words.length;
+    if (w !== on) {
+      // Singing beyond what the last word needed belongs to this one.
+      const extra = on ? max(0, min(0.3, sung - sungAt - (on.dueEnd - on.dueStart))) : 0;
+      on = w; sungAt = sung - extra; newAt = sung; heardAt = -1; freeAt = -1; onsetsAt = onsets;
+    }
+    // The first word of a slow line may come up early, so it waits for the voice, but never past its real time.
+    if (!more && nx && !singing && slow(nx) && nx.start < soon && soon <= nx.sung + ahead && push(nx, 0, soon, 0.8)) ln.next = soon;
+    if (more && slow(ln)) { // every word waits until the one before has really been sung and the voice comes in again
+      if (heardAt < 0 && sung - newAt >= 0.08) heardAt = t;
+      // Sung, or sung softly and long enough ago.
+      if (freeAt < 0 && (sung - sungAt >= 0.75 * plan || heardAt >= 0 && t - heardAt >= 0.75 * plan + 0.2)) { freeAt = sung; onsetsAt = onsets; }
+      const go = freeAt >= 0 && (onsets > onsetsAt || sung - sungAt > 1.2 * plan), first = ln.words[0].dueStart;
+      // Never wait much longer than if the words were spread evenly, in case the voice can't be made out.
+      const even = first + (ln.dueNext - first) * 0.8 * (ln.words[c + 1].dueStart - first) / wordsTake(ln);
+      if (!go && ln.words[c + 1].start < soon && t < even + 1.3) push(ln, c + 1, soon, 0.8);
+    }
     // The note must have started while this word was being sung, or it is an instrument.
-    if (held < 0.28 || on > 7 || on - held > w.dueEnd - w.dueStart + 0.35) return;
-    if (held > on + 0.35) return; // began well before this word: a chord or strings
-    if (min(held, on) > 0.45) w.stretch = max(w.stretch, min(held, on));
-    if (c + 1 < ln.words.length) { if (ln.words[c + 1].start < soon) push(ln, c + 1, soon, SMALL.has(w.base.toLowerCase().replace(/[^\p{L}]/gu, '')) ? 1 : 0.85); }
+    if (held < 0.28 || age > 7 || age - held > plan + 0.35) return;
+    if (held > age + 0.35) return; // began well before this word: a chord or strings
+    if (more && !slow(ln) && soon - ln.words[c + 1].dueStart > 0.4) return; // a line with no time to spare may only fall a little behind
+    if (min(held, age) > 0.45) w.stretch = max(w.stretch, min(held, age));
+    if (more) { if (ln.words[c + 1].start < soon) push(ln, c + 1, soon, SMALL.has(w.base.toLowerCase().replace(/[^\p{L}]/gu, '')) ? 1 : 0.85); }
     // The next line may start early, so it can wait too, but never past its real time.
     else if (nx && nx.start < soon && soon <= nx.sung + ahead && push(nx, 0, soon, 0.7)) ln.next = soon;
   }
@@ -906,7 +925,7 @@
     requestAnimationFrame(loop);
     // The Mac app reports a held note about 30 times a second; in between, it is still going on.
     const since = now() - heldAt;
-    if (active) follow(position() + offset + LEAD, offset + LEAD, held > 0 && since < 0.2 ? held + since : 0);
+    if (active) follow(position() + offset + LEAD, offset + LEAD, held > 0 && since < 0.2 ? held + since : 0, sung, onsets, singing, since < 0.5);
     if (active) draw(position() + offset + LEAD, now());
   })();
 
@@ -933,7 +952,7 @@
       else if (playing) clock.pos += err * 0.4;
     },
     beat() { beat.count++; beat.last = now(); },
-    held(x) { held = x; heldAt = now(); },
+    voice(h, s, n, on) { held = h; sung = s; onsets = n; singing = on; heldAt = now(); },
     level(x, hearing) { beat.level = x; beat.hearing = hearing; },
     options(o) { if ('style' in o) style = o.style; if ('reacts' in o) reacts = o.reacts; if ('offset' in o) offset = o.offset; if ('screen' in o) screenNo = o.screen; if ('active' in o) active = o.active; },
     follow, words: () => song.lines.map(l => l.words.map(w => [w.text, w.start])), // for tests

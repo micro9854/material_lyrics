@@ -220,7 +220,7 @@ namespace LyricWallpaper
                     last = now;
                     double goal = wanted() ? 1 : 0;
                     if (alpha != goal) Fade(alpha + (goal > alpha ? 1 : -1) * Math.Min(dt, 0.05) / 0.7);
-                    Follow.Step(media.Current, media.Position + offset + Lead, offset + Lead, Beat.Hearing ? Voice.Ear.Held : 0);
+                    Follow.Step(media.Current, media.Position + offset + Lead, offset + Lead, Voice.Ear.Held, Voice.Ear.Sung, Voice.Ear.Onsets, Voice.Ear.Singing, Beat.Hearing);
                     foreach (var h in hosts) if (!h.Covered) h.Stage.InvalidateVisual();
                 };
                 var check = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };

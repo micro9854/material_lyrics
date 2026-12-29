@@ -8,11 +8,22 @@ namespace LyricWallpaper
     public class Voice
     {
         public static readonly Voice Ear = new Voice();
-        public double Held { get { return held; } } // seconds the current note has lasted, 0 while it is changing
+        public double Held { get { return sungNote && usualHeld < 0.5 ? held : 0; } } // seconds the current note has lasted, 0 while it is changing
+        bool sungNote;      // the voice came in with this note, so it is not just the backing
+        double usualHeld;   // share of the last 15 s or so with a held note: near always means a synth, not a singer
 
         const int N = 2048, Hop = 512;
         readonly double[] mid = new double[N], side = new double[N], re = new double[N], im = new double[N], win = new double[N], cos = new double[N / 2], sin = new double[N / 2];
         double[] v, peak, model;
+        readonly double[][] past = new double[5][];
+        int turn;
+        double floor, fast, dip;
+        // Singing, as opposed to a held note: tones in the middle that rise above the backing.
+        public bool Singing;
+        public double Sung;     // seconds of singing so far, only ever grows
+        public int Onsets;      // how many times the voice has come in or stepped up
+        public double Level { get { return fast / (floor + 1e-12); } }
+        int since;
         int at, fresh, lo, hi, miss;
         double rate, usual, held;
 
@@ -27,7 +38,8 @@ namespace LyricWallpaper
             rate = sampleRate;
             lo = (int)(170 * N / rate); hi = (int)(3400 * N / rate);
             v = new double[hi + 12]; peak = new double[hi + 12]; model = new double[hi + 12];
-            held = usual = 0; fresh = 0;
+            for (int i = 0; i < past.Length; i++) past[i] = new double[hi + 12];
+            held = usual = floor = fast = dip = 0; fresh = 0;
         }
 
         public void Feed(double l, double r)
@@ -71,12 +83,32 @@ namespace LyricWallpaper
                 model[k] = model[k] * 0.80 + peak[k] * 0.20;
                 if (model[k] < 1e-9) model[k] = 0;
             }
+            // Only tones that were already there 50 ms ago: a drum hit is noise and does not last.
+            var before = past[turn];
+            double clear = 0;
+            for (int k = lo; k < hi; k++)
+                if (peak[k] > 0) { double b = Math.Min(peak[k], Math.Max(before[k], Math.Max(before[k - 1], before[k + 1]))); clear += b * b; }
+            Array.Copy(v, before, v.Length);
+            turn = (turn + 1) % past.Length;
+            clear = Math.Sqrt(clear);
+            fast += (clear - fast) * 0.25;
+            if (floor == 0) floor = dip = fast;
+            // The backing: a slow running middle value, which catches up fast when it is far off.
+            if (fast > 1e-6) floor *= Math.Exp((fast < floor ? -0.003 : 0.003) * (fast > floor * 8 || fast < floor / 8 ? 12 : 1));
+            bool was = Singing;
+            Singing = fast > floor * (Singing ? 1.5 : 2.0);
+            if (Singing) Sung += Hop / rate;
+            dip = Math.Min(dip * 1.01, fast);
+            since++;
+            if (Singing && since > 11 && (!was || fast > dip * 1.5)) { Onsets++; since = 0; dip = fast; }
+            else if (since < 11) dip = Math.Max(dip, fast * 0.8);
             double level = Math.Sqrt(power);
             usual = usual == 0 ? level : usual + (level - usual) * (level > usual ? 0.02 : 0.003);
             Steady = kept / all; Tone = tone / (sum + 1e-12); Loud = level / (usual + 1e-12);
             bool same = Steady > 0.66 && Tone > 0.20 && Loud > 0.28;
-            if (same) { miss = 0; held += Hop / rate; }
-            else if (++miss >= 3) held = 0;
+            if (same) { miss = 0; held += Hop / rate; if (Singing && held < 0.5) sungNote = true; }
+            else if (++miss >= 3) { held = 0; sungNote = false; }
+            usualHeld += ((held > 0.28 ? 1 : 0) - usualHeld) * 0.0007;
         }
         public double Steady, Tone, Loud; // for tests
 
@@ -100,45 +132,69 @@ namespace LyricWallpaper
         }
     }
 
-    // Keeps the words with the singer: while a note is held, its word stays and stretches, and the rest wait.
+    // Keeps the words with the singer. A held word stays and stretches while the rest wait, and in slow lines
+    // every word waits until the one before it has really been sung and the voice comes in again.
     public static class Follow
     {
         static Line[] lines;
-        static double last;
-        public static int Holds;
+        static double last, sungAt, freeAt, newAt, heardAt;
+        static int onsetsAt;
+        static Word on;
+
+        // There is much more time than the words need.
+        static bool Slow(Line ln) { return ln.DueNext - ln.Stamp > 1.35 * (ln.Words[ln.Words.Length - 1].DueEnd - ln.Words[0].DueStart) + 0.4; }
 
         // t is the time being drawn, which runs "ahead" seconds in front of the song.
-        public static void Step(Song song, double t, double ahead, double held)
+        public static void Step(Song song, double t, double ahead, double held, double sung, int onsets, bool singing, bool hearing)
         {
             var ls = song == null ? null : song.Lines;
             if (ls == null || ls.Length == 0) return;
             if (ls != lines || t < last - 0.5 || t > last + 1.5)
             {
                 foreach (var l in ls) l.Reset(); // new song or a jump: back to the plan
-                lines = ls; last = t;
+                lines = ls; last = t; on = null;
                 return;
             }
             double dt = Math.Max(0, t - last);
             last = t;
             int li = song.LineAt(t), c = 0;
-            if (li < 0) return;
+            if (li < 0 || !hearing) return;
             var ln = ls[li];
             for (int i = 0; i < ln.Words.Length; i++) if (t >= ln.Words[i].Start) c = i;
             var w = ln.Words[c];
-            double on = t - w.Start;
+            if (w != on)
+            {
+                // Singing beyond what the last word needed belongs to this one.
+                double extra = on == null ? 0 : Math.Max(0, Math.Min(0.3, sung - sungAt - (on.DueEnd - on.DueStart)));
+                on = w; sungAt = sung - extra; newAt = sung; heardAt = -1; freeAt = -1; onsetsAt = onsets;
+            }
+            double age = t - w.Start, plan = w.DueEnd - w.DueStart, soon = t + dt + 0.04;
+            bool more = c + 1 < ln.Words.Length;
+
+            // The first word of a slow line may come up early, so it waits for the voice, but never past its real time.
+            if (!more && li + 1 < ls.Length && !singing && Slow(ls[li + 1]) && ls[li + 1].Start < soon && soon <= ls[li + 1].Stamp + ahead && ls[li + 1].Push(0, soon, 0.8)) ln.Next = soon;
+            if (more && Slow(ln))
+            {
+                if (heardAt < 0 && sung - newAt >= 0.08) heardAt = t;
+                // Sung, or sung softly and long enough ago.
+                if (freeAt < 0 && (sung - sungAt >= 0.75 * plan || heardAt >= 0 && t - heardAt >= 0.75 * plan + 0.2)) { freeAt = sung; onsetsAt = onsets; }
+                bool go = freeAt >= 0 && (onsets > onsetsAt || sung - sungAt > 1.2 * plan);
+                // Never wait much longer than if the words were spread evenly, in case the voice can't be made out.
+                double even = ln.Words[0].DueStart + (ln.DueNext - ln.Words[0].DueStart) * 0.8 * (ln.Words[c + 1].DueStart - ln.Words[0].DueStart) / (ln.Words[ln.Words.Length - 1].DueEnd - ln.Words[0].DueStart);
+                if (!go && ln.Words[c + 1].Start < soon && t < even + 1.3) ln.Push(c + 1, soon, 0.8);
+            }
+
             // The note must have started while this word was being sung, or it is an instrument.
-            if (held < 0.28 || on > 7 || on - held > w.DueEnd - w.DueStart + 0.35) return;
-            if (held > on + 0.35) return; // began well before this word: a chord or strings
+            if (held < 0.28 || age > 7 || age - held > plan + 0.35) return;
+            if (held > age + 0.35) return; // began well before this word: a chord or strings
             // Little words are rarely held, so they only wait when there is time to spare.
             double squeeze = Scenes.IsSmall(w.Base) ? 1 : 0.85;
-            if (Math.Min(held, on) > 0.45) w.Stretch = Math.Max(w.Stretch, Math.Min(held, on));
-            double soon = t + dt + 0.04;
-            if (c + 1 < ln.Words.Length)
-            {
-                if (ln.Words[c + 1].Start < soon && ln.Push(c + 1, soon, squeeze)) w.Waited = true;
-            }
+            // A line with no time to spare may only fall a little behind.
+            if (more && !Slow(ln) && soon - ln.Words[c + 1].DueStart > 0.4) return;
+            if (Math.Min(held, age) > 0.45) w.Stretch = Math.Max(w.Stretch, Math.Min(held, age));
+            if (more) { if (ln.Words[c + 1].Start < soon) ln.Push(c + 1, soon, squeeze); }
             // The next line may start early, so it can wait too, but never past its real time.
-            else if (li + 1 < ls.Length && ls[li + 1].Start < soon && soon <= ls[li + 1].Stamp + ahead && ls[li + 1].Push(0, soon, 0.7)) { ln.Next = soon; w.Waited = true; }
+            else if (li + 1 < ls.Length && ls[li + 1].Start < soon && soon <= ls[li + 1].Stamp + ahead && ls[li + 1].Push(0, soon, 0.7)) ln.Next = soon;
         }
     }
 }

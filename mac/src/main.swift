@@ -268,7 +268,7 @@ final class App: NSObject, NSApplicationDelegate {
         guard #available(macOS 13.0, *) else { return }
         let b = BeatListener()
         b.onBeat = { [weak self] in self?.all("LW.beat()") }
-        b.onHeld = { [weak self] seconds in self?.all("LW.held(\(seconds))") }
+        b.onVoice = { [weak self] held, sung, onsets, singing in self?.all("LW.voice(\(held),\(sung),\(onsets),\(singing))") }
         b.onLevel = { [weak self] level, hearing in self?.all("LW.level(\(level),\(hearing))") }
         b.onFail = { [weak self] message in
             guard let self = self else { return }
@@ -286,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate {
     private func stopSound() {
         if #available(macOS 13.0, *) { (beat as? BeatListener)?.stop() }
         beat = nil
-        all("LW.level(0.5,false);LW.held(0)")
+        all("LW.level(0.5,false)")
     }
 }
 

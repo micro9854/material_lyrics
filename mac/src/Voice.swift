@@ -3,7 +3,15 @@ import Foundation
 /// Hears when the singer is holding a note, the same way as windows/src/Voice.cs:
 /// follows the strongest harmonics in the middle of the stereo mix for as long as they stay put.
 final class Voice {
-    private(set) var held = 0.0 // seconds the current note has lasted, 0 while it is changing
+    /// Seconds the current note has lasted, 0 while it is changing.
+    var held: Double { sungNote && usualHeld < 0.5 ? note : 0 }
+    private var note = 0.0, sungNote = false // the voice came in with this note, so it is not just the backing
+    private var usualHeld = 0.0 // share of the last 15 s or so with a held note: near always means a synth, not a singer
+
+    private(set) var singing = false // tones in the middle that rise above the backing
+    private(set) var sung = 0.0 // seconds of singing so far, only ever grows
+    private(set) var onsets = 0 // how many times the voice has come in or stepped up
+    private var past: [[Double]] = [], turn = 0, floor = 0.0, fast = 0.0, dip = 0.0, since = 0
 
     private let n = 2048, hop = 512, rate: Double, lo: Int, hi: Int
     private var mid: [Double], side: [Double], re: [Double], im: [Double], win: [Double], co: [Double], si: [Double]
@@ -21,6 +29,7 @@ final class Voice {
         si = (0..<1024).map { -sin(2 * Double.pi * Double($0) / 2048) }
         let some = [Double](repeating: 0, count: hi + 12)
         v = some; peak = some; model = some
+        past = Array(repeating: some, count: 5)
     }
 
     /// Returns true when `held` has been worked out again (about 94 times a second).
@@ -65,15 +74,41 @@ final class Voice {
             model[k] = model[k] * 0.80 + peak[k] * 0.20
             if model[k] < 1e-9 { model[k] = 0 }
         }
+        // Only tones that were already there 50 ms ago: a drum hit is noise and does not last.
+        var clear = 0.0
+        for k in lo..<hi where peak[k] > 0 {
+            let b = min(peak[k], max(past[turn][k], past[turn][k - 1], past[turn][k + 1]))
+            clear += b * b
+        }
+        past[turn] = v
+        turn = (turn + 1) % past.count
+        fast += (sqrt(clear) - fast) * 0.25
+        if floor == 0 { floor = fast; dip = fast }
+        // The backing: a slow running middle value, which catches up fast when it is far off.
+        if fast > 1e-6 { floor *= exp((fast < floor ? -0.003 : 0.003) * (fast > floor * 8 || fast < floor / 8 ? 12 : 1)) }
+        let was = singing
+        singing = fast > floor * (singing ? 1.5 : 2.0)
+        if singing { sung += Double(hop) / rate }
+        dip = min(dip * 1.01, fast)
+        since += 1
+        if singing && since > 11 && (!was || fast > dip * 1.5) {
+            onsets += 1
+            since = 0
+            dip = fast
+        } else if since < 11 {
+            dip = max(dip, fast * 0.8)
+        }
         let level = sqrt(power)
         usual = usual == 0 ? level : usual + (level - usual) * (level > usual ? 0.02 : 0.003)
         if kept / all > 0.66 && tone / (sum + 1e-12) > 0.20 && level / (usual + 1e-12) > 0.28 {
             miss = 0
-            held += Double(hop) / rate
+            note += Double(hop) / rate
+            if singing && note < 0.5 { sungNote = true }
         } else {
             miss += 1
-            if miss >= 3 { held = 0 }
+            if miss >= 3 { note = 0; sungNote = false }
         }
+        usualHeld += ((note > 0.28 ? 1 : 0) - usualHeld) * 0.0007
     }
 
     private func fft() {

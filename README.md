@@ -41,7 +41,7 @@ Following the beat is off at first on a Mac, and styles are then picked by how f
 
 - **Flashing:** words like "flashing" and "lightning" flash the screen up to twice a second. If you are sensitive to flashing light, turn off **React to the words** in the menu.
 - **Lyrics feel early or late?** Use "Lyrics earlier" or "Lyrics later" in the menu. Bluetooth headphones usually need "later".
-- Lyrics are timed per line. The timing of words inside a line is estimated from syllables.
+- Lyrics are timed per line. The timing of words inside a line is estimated from syllables, and in slow lines each word also waits for the voice, as well as it can be heard over the music.
 - Songs without timed lyrics show only their title.
 
 ## Privacy

@@ -278,7 +278,7 @@ namespace LyricWallpaper
         {
             if (w.Any(c => c >= 0x0590)) return Math.Max(1, w.Count(char.IsLetter) / 2.2);
             string s = new string(w.ToLowerInvariant().Where(char.IsLetter).ToArray());
-            int n = Regex.Matches(s, "[aeiouyÃ -Ã¶Ã¸-Ã¿]+").Count;
+            int n = Regex.Matches(s, "[aeiouy\u00e0-\u00f6\u00f8-\u00ff]+").Count;
             if (n > 1 && s.EndsWith("e") && !s.EndsWith("le")) n--;
             return Math.Max(1, n);
         }
