@@ -28,12 +28,23 @@ namespace LyricWallpaper
         public int Frames;
         public Func<double> Alpha;
         public Func<ImageSource> Paper;
+        public IconLayer Icons;
         static readonly Stopwatch wall = Stopwatch.StartNew();
 
         protected override void OnRender(DrawingContext dc)
         {
+            Content(dc);
+            if (Icons == null || Icons.Picture == null) return;
+            double k = ActualWidth / Icons.Width; // 1 unless Windows scales the screen
+            var r = Icons.Place;
+            dc.DrawImage(Icons.Picture, new Rect(r.X * k, r.Y * k, r.Width * k, r.Height * k));
+        }
+
+        void Content(DrawingContext dc)
+        {
             if (ActualWidth < 10) return;
             Frames++;
+            scenes.PillLeft = Icons == null || Icons.Picture == null ? 0 : Icons.Free * ActualWidth / Icons.Width;
             scenes.Draw(dc, ActualWidth, ActualHeight, Song(), Time(), wall.Elapsed.TotalSeconds, StyleId(), Screen);
             double hide = 1 - Alpha();
             if (hide <= 0) return;
@@ -62,8 +73,6 @@ namespace LyricWallpaper
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint f);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
-        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint k, byte a, uint f);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
 
@@ -91,12 +100,19 @@ namespace LyricWallpaper
             return worker != IntPtr.Zero ? worker : progman;
         }
 
-        public static void Prepare(IntPtr h)
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string c, string n, int st, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
+        [DllImport("user32.dll")] public static extern bool DestroyWindow(IntPtr h);
+
+        // The window each screen's drawing sits in. WPF does not allow these settings on its own windows.
+        // Layered: it gets its own surface, so the shell cannot paint its wallpaper over us (and on Windows 11 24H2+,
+        // where the desktop has no surface to share, we show at all).
+        // Transparent: clicks go straight to the desktop. Otherwise a right-click reaches us first, Windows hands it
+        // on to the shell, and we stand still until its menu closes.
+        public static IntPtr Host(IntPtr parent, int x, int y, int w, int h)
         {
-            // A layered child gets its own surface. Otherwise the shell can paint its wallpaper over us,
-            // and on Windows 11 24H2+ (Progman has no surface to share) we would not show at all.
-            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x80000);
-            SetLayeredWindowAttributes(h, 0, 255, 2);
+            IntPtr host = CreateWindowEx(0x80000 | 0x20 | 0x08000000, "Static", "MaterialLyrics", 0x40000000 | 0x04000000 | 0x02000000, x, y, w, h, parent, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (host != IntPtr.Zero) SetLayeredWindowAttributes(host, 0, 255, 2);
+            return host;
         }
 
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
@@ -153,8 +169,15 @@ namespace LyricWallpaper
         public WF.Screen Screen;
         public Stage Stage;
         public HwndSource Source;
-        public IntPtr Parent;
+        public IntPtr Host;
+        public IconLayer Icons;
         public bool Covered;
+        public void Close()
+        {
+            if (Source == null) return;
+            try { Source.Dispose(); } catch { }
+            Desktop.DestroyWindow(Host);
+        }
     }
 
     static class Program
@@ -175,7 +198,7 @@ namespace LyricWallpaper
             if (a == alpha) return;
             if (alpha == 1) paper = Desktop.Wallpaper(); // it may have changed since last time
             alpha = a;
-            foreach (var h in hosts) if (h.Source != null) { h.Stage.InvalidateVisual(); Desktop.Show(h.Source.Handle, alpha > 0); }
+            foreach (var h in hosts) if (h.Source != null) { h.Stage.InvalidateVisual(); Desktop.Show(h.Host, alpha > 0); }
         }
 
         [STAThread]
@@ -232,6 +255,7 @@ namespace LyricWallpaper
                     if (!open) Fade(want ? 1 : 0); // nobody can see a fade
                     bool run = open && (want || alpha > 0);
                     Beat.Active = run;
+                    if (run) foreach (var h in hosts) if (h.Icons != null) h.Icons.Update(app.Dispatcher);
                     if (run != running)
                     {
                         running = run;
@@ -250,12 +274,12 @@ namespace LyricWallpaper
                     // Shell restarted, or screens changed: build everything again.
                     var now = WF.Screen.AllScreens;
                     bool moved = now.Length != hosts.Count || hosts.Any(h => !now.Any(n => n.DeviceName == h.Screen.DeviceName && n.Bounds == h.Screen.Bounds));
-                    if (hosts.Count == 0 && !args.Contains("--window") || hosts.Any(h => h.Source != null) && (moved || hosts.Any(h => !Desktop.IsWindow(h.Source.Handle)))) Attach();
+                    if (hosts.Count == 0 && !args.Contains("--window") || hosts.Any(h => h.Source != null) && (moved || hosts.Any(h => !Desktop.IsWindow(h.Host) || !Desktop.IsWindow(h.Source.Handle)))) Attach();
                 };
                 check.Start();
                 app.Run();
                 tray.Visible = false;
-                foreach (var h in hosts) if (h.Source != null) h.Source.Dispose();
+                foreach (var h in hosts) h.Close();
             }
             return 0;
         }
@@ -267,7 +291,7 @@ namespace LyricWallpaper
 
         static void Attach()
         {
-            foreach (var h in hosts) if (h.Source != null) try { h.Source.Dispose(); } catch { }
+            foreach (var h in hosts) h.Close();
             hosts.Clear();
             IntPtr above, parent = Desktop.Parent(out above);
             if (parent == IntPtr.Zero) { Log.Write("no desktop window yet"); return; }
@@ -277,21 +301,22 @@ namespace LyricWallpaper
                 var b = screens[i].Bounds;
                 var pt = new Desktop.POINT { X = b.X, Y = b.Y };
                 Desktop.ScreenToClient(parent, ref pt);
+                IntPtr host = Desktop.Host(parent, pt.X, pt.Y, b.Width, b.Height);
+                if (host == IntPtr.Zero) { Log.Write("could not make a desktop window"); continue; }
                 var p = new HwndSourceParameters("MaterialLyrics", b.Width, b.Height)
                 {
-                    ParentWindow = parent,
+                    ParentWindow = host,
                     WindowStyle = 0x40000000 | 0x10000000 | 0x04000000, // child, visible, clip siblings
                     ExtendedWindowStyle = 0x08000000 | 0x20,            // never focus, clicks pass through
-                    PositionX = pt.X, PositionY = pt.Y,
+                    PositionX = 0, PositionY = 0,
                 };
                 var src = new HwndSource(p);
                 src.SizeToContent = SizeToContent.Manual;
                 var stage = NewStage(i);
                 src.RootVisual = stage;
-                Desktop.Prepare(src.Handle);
-                Desktop.Show(src.Handle, alpha > 0);
-                Desktop.SetWindowPos(src.Handle, above, pt.X, pt.Y, b.Width, b.Height, 0x10 | 0x40);
-                hosts.Add(new ScreenHost { Screen = screens[i], Stage = stage, Source = src, Parent = parent });
+                Desktop.SetWindowPos(host, above, pt.X, pt.Y, b.Width, b.Height, 0x10);
+                Desktop.Show(host, alpha > 0);
+                hosts.Add(new ScreenHost { Screen = screens[i], Stage = stage, Source = src, Host = host, Icons = stage.Icons = new IconLayer(parent, host, above, b) });
                 Log.Write("attached to screen " + (i + 1) + " " + b.Width + "x" + b.Height + " hwnd " + src.Handle + " parent " + parent);
             }
         }

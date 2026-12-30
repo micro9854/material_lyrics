@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -111,7 +112,7 @@ namespace LyricWallpaper
         }
     }
 
-    // Follows Spotify through the Windows media controls (no login or API key).
+    // Follows Spotify through the Windows media controls (no login or API key): the desktop app, or the web player in a browser.
     public class MediaWatcher
     {
         public volatile Song Current;
@@ -161,12 +162,7 @@ namespace LyricWallpaper
         public void Poll()
         {
             if (manager == null) { session = null; manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync()); }
-            if (session == null || tick % 8 == 0)
-            {
-                session = null;
-                foreach (var x in manager.GetSessions())
-                    if (x.SourceAppUserModelId.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0) { session = x; break; }
-            }
+            if (session == null || tick % 8 == 0) Choose();
             tick++;
             if (session == null) { Playing = false; Current = null; return; }
 
@@ -187,12 +183,18 @@ namespace LyricWallpaper
 
             var cur = Current;
             // The title costs more to ask for, so it is checked less often unless something moved.
-            if (cur != null && cur.Art != null && tick % 3 != 0 && dur == lastDur && Math.Abs(err) < 0.35) return;
+            if (!moved && cur != null && cur.Art != null && tick % 3 != 0 && dur == lastDur && Math.Abs(err) < 0.35) return;
             lastDur = dur;
+            moved = false;
             var p = Wait(session.TryGetMediaPropertiesAsync());
             if (string.IsNullOrEmpty(p.Title)) return;
-            if (cur == null || cur.Title != p.Title || cur.Artist != p.Artist)
+            if (web && !IsSpotify(session.SourceAppUserModelId, p)) { session = null; Playing = false; return; } // an advert, or another site took over
+            bool next = cur == null || cur.Title != p.Title || cur.Artist != p.Artist;
+            // A browser can name the next song a moment before it gives its length. The length picks the right lyrics, so wait for it.
+            if (web && next && cur != null && dur == cur.Duration && waited++ < 6) { lastDur = -1; return; }
+            if (next || web && dur > 0 && Math.Abs(dur - cur.Duration) > 2)
             {
+                waited = 0;
                 var song = new Song { Title = p.Title, Artist = p.Artist, Album = p.AlbumTitle, Duration = dur };
                 song.Lines = LyricsClient.WithTitle(song, new Line[0]);
                 Current = cur = song;
@@ -201,22 +203,92 @@ namespace LyricWallpaper
             // Spotify often publishes the cover a moment after the title.
             if (cur.Art == null && p.Thumbnail != null) cur.Art = LoadArt(p.Thumbnail);
         }
-        static Art LoadArt(IRandomAccessStreamReference r)
+
+        // Browsers whose sound may be Spotify's web player. The two numbers are Firefox.
+        static readonly string[] browsers = { "chrome", "msedge", "firefox", "308046B0AF4A39CB", "F0DC299D809B9700", "brave", "opera", "vivaldi", "arc", "zen" };
+        bool web, moved;
+        int waited;
+
+        string known = "", accepted = ""; // the browser found to be playing Spotify, and the last song checked in it
+
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc c, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+
+        // Browsers do not say which site is playing, but Spotify names its tab "Song • Artist". Once that has been seen,
+        // the browser is trusted when Spotify's tab is in the background too. The cover must be square: a video's is wide.
+        bool IsSpotify(string id, GlobalSystemMediaTransportControlsSessionMediaProperties p)
         {
+            if (string.IsNullOrEmpty(p.Title) || string.IsNullOrEmpty(p.Artist)) return false;
+            string song = id + "\n" + p.Title + "\n" + p.Artist, name = p.Title + " \u2022 " + p.Artist;
+            if (song == accepted) return true;
+            bool found = false;
+            var text = new StringBuilder(1024);
+            EnumWindows((h, l) =>
+            {
+                text.Clear();
+                if (IsWindowVisible(h) && GetWindowText(h, text, 1024) > 0) found = text.ToString().StartsWith(name, StringComparison.Ordinal);
+                return !found;
+            }, IntPtr.Zero);
+            if (!found && id != known || !Square(p.Thumbnail)) return false;
+            known = id;
+            accepted = song;
+            return true;
+        }
+
+        static bool Square(IRandomAccessStreamReference r)
+        {
+            if (r == null) return false;
             try
             {
-                using (var st = Wait(r.OpenReadAsync()))
-                {
-                    var reader = new DataReader(st);
-                    var op = reader.LoadAsync((uint)st.Size);
-                    var sw = Stopwatch.StartNew();
-                    while (op.Status == AsyncStatus.Started && sw.ElapsedMilliseconds < 5000) Thread.Sleep(4);
-                    var bytes = new byte[op.GetResults()];
-                    reader.ReadBytes(bytes);
-                    return ArtMaker.FromBytes(bytes);
-                }
+                var f = BitmapFrame.Create(new MemoryStream(Read(r)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                return Math.Abs(f.PixelWidth - f.PixelHeight) <= f.PixelWidth * 0.03;
             }
+            catch (Exception) { return false; }
+        }
+
+        // Whatever is playing wins, and the desktop app wins over a browser. When both are paused, stay with the last one.
+        void Choose()
+        {
+            GlobalSystemMediaTransportControlsSession best = null;
+            int top = 0;
+            bool fromWeb = false;
+            foreach (var x in manager.GetSessions())
+            {
+                string id = x.SourceAppUserModelId ?? "";
+                bool app = id.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!app && !browsers.Any(b => id.IndexOf(b, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                bool playing = x.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                int score = (playing ? 4 : app != web ? 2 : 0) + (app ? 2 : 1);
+                if (score <= top) continue;
+                if (!app) { try { if (!IsSpotify(id, Wait(x.TryGetMediaPropertiesAsync()))) continue; } catch (Exception) { continue; } } // it may just have closed
+                best = x; top = score; fromWeb = !app;
+            }
+            if (best != null && (session == null || web != fromWeb)) Log.Write(fromWeb ? "following Spotify in a browser" : "following the Spotify app");
+            session = best;
+            moved = web != fromWeb;
+            web = fromWeb;
+        }
+
+        static Art LoadArt(IRandomAccessStreamReference r)
+        {
+            try { return ArtMaker.FromBytes(Read(r)); }
             catch (Exception e) { Log.Write("art: " + e.Message); return null; }
+        }
+
+        static byte[] Read(IRandomAccessStreamReference r)
+        {
+            using (var st = Wait(r.OpenReadAsync()))
+            {
+                var reader = new DataReader(st);
+                var op = reader.LoadAsync((uint)st.Size);
+                var sw = Stopwatch.StartNew();
+                while (op.Status == AsyncStatus.Started && sw.ElapsedMilliseconds < 5000) Thread.Sleep(4);
+                var bytes = new byte[op.GetResults()];
+                reader.ReadBytes(bytes);
+                return bytes;
+            }
         }
     }
 
@@ -308,7 +380,7 @@ namespace LyricWallpaper
             string title = CleanTitle(s.Title), artist = MainArtist(s);
             string lrc = null;
             var js = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            if (s.Duration > 0)
+            if (s.Duration > 0 && !string.IsNullOrEmpty(s.Album)) // browsers leave the album out; the search below copes
             {
                 string exact = Get("https://lrclib.net/api/get?track_name=" + Uri.EscapeDataString(s.Title) + "&artist_name=" + Uri.EscapeDataString(artist)
                     + "&album_name=" + Uri.EscapeDataString(s.Album ?? "") + "&duration=" + (int)Math.Round(s.Duration));

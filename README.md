@@ -16,7 +16,7 @@ A live wallpaper for Windows and Mac that animates the lyrics of whatever Spotif
 
 ## Install
 
-Download it from the [latest release](https://github.com/micro9854/material_lyrics/releases/latest). You need the Spotify desktop app.
+Download it from the [latest release](https://github.com/micro9854/material_lyrics/releases/latest). You need the Spotify desktop app, or on Windows Spotify's web player in a browser.
 
 ### Windows
 
@@ -36,6 +36,15 @@ macOS 12 or later, Apple Silicon or Intel. **This version is new and hasn't been
 4. Use the music note in the menu bar for styles, lyric timing and Quit.
 
 Following the beat is off at first on a Mac, and styles are then picked by how fast the words come and long notes are not followed. To turn it on (macOS 13 or later), choose **Follow the beat** in the menu. macOS files access to system sound under Screen Recording, so it asks for that. The app ignores the picture.
+
+## Spotify in a browser (Windows)
+
+Play a song on [open.spotify.com](https://open.spotify.com) and the wallpaper follows it like the app. Two things to know:
+
+- It recognises Spotify by the name of its tab, so have that tab in front when you press play for the first time. After that you can switch tabs or minimize the browser.
+- If the desktop app and the browser are both playing, the app wins.
+
+On a Mac only the Spotify app works, because macOS doesn't let apps read what a browser is playing.
 
 ## Good to know
 

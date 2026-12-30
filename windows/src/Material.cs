@@ -50,10 +50,12 @@ namespace LyricWallpaper
             }
         }
 
+        public double PillLeft; // moved over when desktop icons are in its place
+
         void Pill()
         {
             var g = Get(song.Title + "  ·  " + song.Artist, Ui);
-            double em = H * 0.0165, w = g.Adv * em / 100, h = em * 2.3, x = H * 0.03, y = H * 0.915 - h;
+            double em = H * 0.0165, w = g.Adv * em / 100, h = em * 2.3, x = Math.Max(PillLeft, H * 0.03), y = H * 0.915 - h;
             dc.DrawRoundedRectangle(B(M.Shape), null, new Rect(x, y, w + em * 2, h), h / 2, h / 2);
             Put(g, B(M.OnSurface), null, x + em, y + h * 0.655, em, 1);
         }
